@@ -1,0 +1,23 @@
+[
+  {
+    "namespace": "zenTintedToolbar",
+    "functions": [
+      {
+        "name": "report",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "documentId", "type": "string" },
+          {
+            "name": "color",
+            "choices": [
+              { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 255 }, "minItems": 3, "maxItems": 3 },
+              { "type": "null" }
+            ]
+          },
+          { "name": "dark", "choices": [{ "type": "boolean" }, { "type": "null" }] }
+        ]
+      }
+    ]
+  }
+]

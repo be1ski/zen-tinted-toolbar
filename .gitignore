@@ -1,0 +1,6 @@
+*.xpi
+.DS_Store
+__pycache__/
+dist/
+.idea/
+out/

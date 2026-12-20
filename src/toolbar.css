@@ -1,0 +1,397 @@
+/* Zen Tinted Toolbar. Every rule sits in this block: Multiple toolbars with the sidebar expanded on the left, and
+   none of the states that keep Zen's own look. The parent sets ztt, ztt-scheme, ztt-tone, ztt-fallback and --ztt-bg
+   on the root. Sizes are Arc's, in CSS px. */
+:root[ztt][zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"], [zen-compact-mode="true"], [zen-right-side="true"], [zen-has-bookmarks], [zen-little-window], [popup-window], [customizing], [inDOMFullscreen], [chromehidden~="toolbar"]):not(:has(#sidebar-box:not([hidden]))) {
+  /* The strip is the card's top 32px: Zen's card gap above it, then a 1px separator, then the card. */
+  #zen-appcontent-navbar-wrapper {
+    padding-block: var(--zen-element-separation) 1px;
+  }
+
+  #nav-bar {
+    --zen-toolbar-height: 32px;
+    --ztt-radius: calc(var(--zen-native-inner-radius) / var(--zen-squircle-value)); /* Zen's card radius */
+    --ztt-strip: var(--ztt-bg);
+    --ztt-ink: 0 0 0;
+    --ztt-separator: rgb(var(--ztt-ink) / 5%);
+    --ztt-icon: rgb(var(--ztt-ink) / 55%);
+    --ztt-icon-disabled: rgb(var(--ztt-ink) / 25%);
+    --ztt-text: rgb(0 0 0 / 60%);
+    position: relative;
+    margin-inline: 0 var(--zen-element-separation);
+    padding-inline: 5px;
+    align-items: center;
+    background-color: var(--ztt-strip);
+    transition: background-color 130ms ease; /* Arc's fade to a page's new colour; a tab switch sets ztt-instant */
+    border-start-start-radius: var(--ztt-radius);
+    border-start-end-radius: var(--ztt-radius);
+    corner-shape: round;
+
+    /* The card's shadow, kept off the page below the strip and kept beside it, where it meets the card's own. */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 -1px;
+      z-index: -1;
+      border-radius: inherit;
+      corner-shape: inherit;
+      box-shadow: var(--zen-big-shadow);
+      clip-path: polygon(-50px -50px, calc(100% + 50px) -50px, calc(100% + 50px) calc(100% + 50px), 100% calc(100% + 50px),
+        100% 100%, 0 100%, 0 calc(100% + 50px), -50px calc(100% + 50px));
+      pointer-events: none;
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 100% 0 auto;
+      height: 1px;
+      background: linear-gradient(var(--ztt-separator), var(--ztt-separator)), var(--ztt-strip);
+      transition: inherit;
+      pointer-events: none;
+    }
+  }
+
+  &[ztt-instant] #nav-bar {
+    transition: none;
+  }
+
+  &[ztt-scheme="light"] #nav-bar {
+    color-scheme: light;
+  }
+
+  &[ztt-scheme="dark"] #nav-bar {
+    color-scheme: dark;
+  }
+
+  /* No colour for the selected tab: a light (or, in a dark window, dark) tint over the space backdrop. */
+  &[ztt-fallback] #nav-bar {
+    --ztt-strip: light-dark(rgb(255 255 255 / 66.7%), rgb(28 27 34 / 66.7%));
+  }
+
+  /* Zen's empty tab shows the space through a translucent page (zen-browser-container.css,
+     --zen-transparent-browser-background): the strip takes the same, as Arc's strip and empty page are one colour. */
+  &[ztt-fallback]:has(.browserSidebarContainer.deck-selected browser[type="content"][transparent="true"]) #nav-bar {
+    --ztt-strip: light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 10%));
+  }
+
+  &[ztt-tone="dark"] #nav-bar {
+    --ztt-ink: 255 255 255;
+    --ztt-icon: rgb(255 255 255 / 67%); /* Arc's: its icons are 55% black on a light strip, 67% white on a dark one */
+    --ztt-text: rgb(255 255 255 / 75%);
+  }
+
+  &:-moz-window-inactive #nav-bar {
+    --ztt-icon: rgb(var(--ztt-ink) / 25%);
+  }
+
+  /* The card below the strip loses its top corners and the top of its shadow, but keeps it beside the strip, where it
+     meets the strip's; Glance's card and split panes keep Zen's look. */
+  #tabbrowser-tabpanels:not([zen-split-view="true"]) > .browserSidebarContainer:not(.zen-glance-overlay) {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    clip-path: polygon(0 0, 100% 0, 100% -50px, calc(100% + 50px) -50px, calc(100% + 50px) calc(100% + 50px),
+      -50px calc(100% + 50px), -50px -50px, 0 -50px);
+  }
+
+  /* Split view: the strip is a card of its own over the split area, Zen's gap below it. Zen's panes reach 1px past
+     the card's right edge (--zen-split-column-gap is the separation plus 1px). */
+  &:has(#tabbrowser-tabpanels[zen-split-view="true"]) {
+    #zen-appcontent-navbar-wrapper {
+      padding-bottom: var(--zen-element-separation);
+    }
+
+    #nav-bar {
+      margin-inline-end: calc(var(--zen-element-separation) - 1px);
+      border-radius: var(--ztt-radius);
+
+      &::before {
+        inset: 0;
+        clip-path: none;
+      }
+
+      &::after {
+        display: none;
+      }
+    }
+  }
+
+  /* Every toolbar button gets a 32x24 slot: back, forward, reload 5px apart from the card's left edge; the app menu's
+     slot ends 5px from its right edge; other items (the extensions button, pinned extensions) sit after the address
+     field. Zen's icons and hover shapes fill the slots. */
+  #nav-bar-customization-target {
+    align-items: center;
+    gap: 5px;
+  }
+
+  #nav-bar toolbarspring {
+    display: none;
+  }
+
+  #nav-bar .toolbarbutton-1 {
+    margin: 0;
+    padding: 0;
+
+    > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+      width: 32px;
+      height: 24px;
+      padding: 4px 8px;
+    }
+  }
+
+  /* In front of the app menu: 4px, the site-data button's slot, 4px. */
+  #PanelUI-button {
+    anchor-name: --ztt-app-menu;
+    margin-inline-start: 40px;
+  }
+
+  /* Firefox sizes the field's container to a height it measured (--urlbar-container-height, 42px set inline), which
+     would reach below the strip and take the page's clicks there. */
+  #urlbar-container {
+    flex: 1;
+    margin-inline: 0;
+    min-height: 0;
+  }
+
+  /* Idle, the field is 24px high (Zen sets --urlbar-height inline); its buttons overflow it, centred. Its own text
+     (typed text kept after a blur) takes the label's colour; the open field and its results keep Zen's. */
+  #urlbar:not([breakout-extend]) {
+    --urlbar-height: 24px !important;
+    --toolbar-field-text-color: var(--ztt-text);
+    height: 24px;
+
+    /* Borderless and transparent on the strip, also under the pointer. */
+    > .urlbar-background {
+      display: none;
+    }
+
+    .urlbar-input-container {
+      height: 24px;
+      padding-block: 0;
+      padding-inline-end: 0;
+    }
+  }
+
+  /* While the field floats as a palette, Zen marks its place in the toolbar with a pill; the strip shows none. */
+  #urlbar-container:has(#urlbar[zen-floating-urlbar="true"]) {
+    background: none;
+  }
+
+  #zen-site-data-icon-button {
+    align-self: center;
+    width: 32px;
+    min-width: 32px;
+    height: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  /* Zen puts the site-data button at the field's end; idle, it leaves the field for its 32x28 slot 4px left of the app
+     menu, so items after the field sit left of it. */
+  #urlbar:not([breakout-extend]) #zen-site-data-icon-button {
+    position: fixed;
+    position-anchor: --ztt-app-menu;
+    top: calc(anchor(top) - 2px);
+    right: calc(anchor(left) + 4px);
+  }
+
+  /* The icon colours replace Firefox's fading by opacity. Reload's brief disabled state after a load stays unshown,
+     as in Firefox. An extension's button draws its own image, which takes no fill: it keeps Firefox's fading. */
+  #nav-bar .toolbarbutton-1 .toolbarbutton-icon,
+  #zen-site-data-icon-button > image {
+    fill: var(--ztt-icon);
+    fill-opacity: 1;
+  }
+
+  /* Zen's hover and pressed backgrounds are 7% and 10% of the colour opposite to the window's scheme, which vanish on
+     a strip of the window's own tone: the strip's ink takes their place. The open field keeps Zen's. */
+  #nav-bar .toolbarbutton-1,
+  .ztt-copy,
+  #urlbar:not([breakout-extend]) #zen-site-data-icon-button {
+    --toolbarbutton-background-color-hover: rgb(var(--ztt-ink) / 7%);
+    --toolbarbutton-background-color-active: rgb(var(--ztt-ink) / 10%);
+    --urlbar-box-background-color-hover: var(--toolbarbutton-background-color-hover);
+    --urlbar-box-background-color-active: var(--toolbarbutton-background-color-active);
+  }
+
+  #nav-bar .toolbarbutton-1:not(.webextension-browser-action):is([disabled], :-moz-window-inactive) {
+    opacity: 1;
+  }
+
+  #nav-bar .toolbarbutton-1[disabled]:not(#reload-button) > .toolbarbutton-icon {
+    fill: var(--ztt-icon-disabled);
+  }
+
+  /* The host label, over the strip: a 24px identity slot, 3.5px, the host (16px line box), 3.5px, a 24px copy slot, so the
+     host's centre is the group's (Arc centres the host itself); the slots take no width where their icons are not
+     shown (the empty field's placeholder). The outer columns keep it centred on the card while it fits with 8px to
+     spare on each side (the parent measures --ztt-left and --ztt-right), then shift it, then cut the host at its start.
+     Clicks go through to the field, except on the copy button. Zen's field container is z-index 1; the label, later in
+     the tree, stacks over it. */
+  #ztt-host {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    grid-template-columns:
+      minmax(var(--ztt-left, 0px), 1fr) auto minmax(0, max-content) auto minmax(var(--ztt-right, 0px), 1fr);
+    align-items: center;
+    color: var(--ztt-text);
+    pointer-events: none;
+  }
+
+  :is(.ztt-identity, .ztt-copy) {
+    box-sizing: border-box;
+    width: 24px;
+    height: 24px;
+    padding: 4px;
+    fill: var(--ztt-icon); /* used through Firefox's .urlbar-icon context properties */
+    fill-opacity: 1;
+  }
+
+  .ztt-identity {
+    grid-column: 2;
+  }
+
+  /* Loading an entered address: no identity yet. */
+  #ztt-host[data-pending] .ztt-identity {
+    visibility: hidden;
+  }
+
+  /* direction: rtl puts the cut and its ellipsis at the host's start; the host itself, isolated left to right, keeps
+     its own order (a leading digit, a trailing dot). */
+  .ztt-text {
+    grid-column: 3;
+    margin: 0 3.5px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    direction: rtl;
+    font-size: 13px; /* Arc's address type */
+    font-weight: 500;
+    line-height: 16px;
+
+    > span {
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+  }
+
+  .ztt-copy {
+    list-style-image: url("chrome://browser/skin/zen-icons/link.svg"); /* Zen's copy-URL icon */
+    anchor-name: --ztt-copy;
+    visibility: hidden;
+    border-radius: var(--toolbarbutton-border-radius);
+    pointer-events: auto;
+
+    &:hover {
+      background-color: var(--toolbarbutton-background-color-hover);
+    }
+  }
+
+  /* The site-data button sits inside the field: the pointer over it does not count as over the field. While Zen's copy
+     button is disabled (a page still loading), it copies nothing: the label's stays hidden in its slot. */
+  #nav-bar:has(#urlbar:not([zen-floating-urlbar="true"]):hover):not(:has(#zen-site-data-icon-button:hover), :has(#zen-copy-url-button[disabled])) .ztt-copy,
+  #nav-bar:not(:has(#zen-copy-url-button[disabled])) .ztt-copy:hover {
+    visibility: visible;
+  }
+
+  /* Idle: the field holds the page's own address (no typed text; Zen sets pageproxystate back to valid when the field
+     closes, also over typed text) and is not open. Focused but not open (a press on it, before the release opens Zen's
+     palette) it stays idle too: on the strip the field shows the label or the palette, never itself in place. Only the
+     field's text, identity icon, copy button and page actions give way to the label; Zen's zoom button sits right of
+     it. Zen's search mode keeps Zen's field. */
+  #nav-bar:has(#urlbar[pageproxystate="valid"]:not([breakout-extend], [open], [usertyping], [searchmode])):has(> #ztt-host:not([data-host=""])),
+  #nav-bar:has(#urlbar:not([breakout-extend], [open], [searchmode])):has(> #ztt-host[data-pending]:not([data-host=""])),
+  #nav-bar:has(#urlbar:not([breakout-extend], [open], [usertyping], [searchmode]) #urlbar-input:placeholder-shown),
+  #nav-bar:has(#urlbar:not([breakout-extend], [open], [usertyping], [searchmode])):has(> #ztt-host[data-empty]) {
+    #ztt-host {
+      display: grid;
+    }
+
+    /* The text box, whose edges the parent measures, keeps 8px from the items around it: the input container starts
+       at the last left button (over the 5px item gap), the box 8px into it or 8px after anything the field shows
+       there; at its end 4px, plus the 4px in front of the site-data button or the permission anchors. */
+    .urlbar-input-container {
+      margin-inline-start: -5px;
+      padding-inline-start: 0;
+      gap: 0;
+    }
+
+    .urlbar-input-box {
+      margin-inline: 8px 4px;
+      opacity: 0;
+    }
+
+    :is(#identity-icon-box, #zen-copy-url-button, #page-action-buttons > :not(#urlbar-zoom-button)) {
+      display: none !important;
+    }
+
+    #urlbar-zoom-button {
+      position: fixed;
+      position-anchor: --ztt-copy;
+      left: anchor(right);
+      top: anchor(center);
+      translate: 0 -50%;
+      margin: 0;
+    }
+
+    /* Permission and notification anchors: 32x24 slots left of the site-data button, in the icons' tone. An anchor in
+       its alert state keeps Zen's signal colour, which it sets on itself. */
+    #notification-popup-box {
+      margin-inline-start: 4px;
+      padding: 0;
+      fill: var(--ztt-icon);
+      fill-opacity: 1;
+
+      > .notification-anchor-icon {
+        box-sizing: border-box;
+        width: 32px;
+        height: 24px;
+        padding: 4px 8px;
+        margin: 0;
+      }
+    }
+  }
+
+  /* While the field floats as Zen's palette, the strip keeps the label of the page: its host, or on a blank page the
+     placeholder (as Arc's toolbar under its command bar). */
+  #nav-bar:has(#urlbar[zen-floating-urlbar="true"]):has(> #ztt-host:is(:not([data-host=""]), [data-empty])) #ztt-host {
+    display: grid;
+  }
+
+  /* The empty field, idle (a blank page, the new tab), or a blank page under the palette, as Arc's new page: the label
+     holds Arc's placeholder, without the icon slots, on a 24px pill of the strip's ink under the pointer (as the copy
+     button shows). The label's data-empty keeps it while Zen's field already shows a selected tab whose page is not
+     on screen yet. */
+  #nav-bar:has(#urlbar:not([breakout-extend], [open], [usertyping]) #urlbar-input:placeholder-shown):has(> #ztt-host[data-host=""]),
+  #nav-bar:has(#urlbar:not([breakout-extend], [open], [usertyping])):has(> #ztt-host[data-empty]),
+  #nav-bar:has(#urlbar[zen-floating-urlbar="true"]):has(> #ztt-host[data-empty]) {
+    :is(.ztt-identity, .ztt-copy) {
+      display: none;
+    }
+
+    .ztt-text {
+      padding: 4px 10px;
+      border-radius: 6px;
+      direction: ltr;
+
+      &::before {
+        content: "Search or Enter URL…";
+      }
+    }
+
+    &:has(#urlbar:not([zen-floating-urlbar="true"]):hover):not(:has(#zen-site-data-icon-button:hover)) .ztt-text {
+      background-color: rgb(var(--ztt-ink) / 7%);
+    }
+  }
+
+  /* Zen's field still empty while a selected tab's page comes (a pinned tab chosen from the empty tab): the label shows
+     the page's host at once, without an identity yet. */
+  #nav-bar:has(#urlbar:not([breakout-extend], [open], [usertyping]) #urlbar-input:placeholder-shown) #ztt-host:not([data-host=""]) .ztt-identity {
+    visibility: hidden;
+  }
+}
+
+/* Outside the states above the label never shows. */
+#ztt-host {
+  display: none;
+}
