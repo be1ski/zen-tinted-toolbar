@@ -1,4 +1,6 @@
-"""End-to-end check of the add-on against the installed Zen (macOS), on a throwaway profile under $TMPDIR.
+"""End-to-end check of the add-on against Zen on a throwaway profile under $TMPDIR.
+
+On Linux, put the directory containing the tarball's zen executable on PATH.
 
 From the repository root, with TMPDIR outside the repository:
     uv run -q --with marionette-driver python -I tests/e2e.py [--headful] [scenario ...]
@@ -27,7 +29,7 @@ import urllib.parse
 import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-ZEN = "/Applications/Zen.app/Contents/MacOS/zen"
+ZEN = "zen" if sys.platform == "linux" else "/Applications/Zen.app/Contents/MacOS/zen"
 JS = (REPO / "tests" / "scenarios.js").read_text()
 XPI_FILES = sorted(
     ["manifest.json", "schema.json", "parent.js", "background.js", "color.js", "content.js", "toolbar.css", "icon.svg",
@@ -40,7 +42,7 @@ HOSTS = ",".join(["ztt.test", "www.ztt.test", "a.ztt.test", "xn--80akhbyknj4f.zt
                   "ztt.test.", LONG_HOST, DIGIT_HOST])
 
 GEOMETRY = {"stripTopRadius": True, "cardTopRadius": True, "stripShadow": True,
-            "strip": {"h": 32}, "topGapEqualsRightGap": True, "edgesAligned": True, "pageTop": 33,
+            "strip": {"h": 32}, "topGapEqualsRightGap": True, "captionButtons": True, "edgesAligned": True, "pageTop": 33,
             "buttons": {"back-button": {"x": 5, "y": 4, "w": 32, "h": 24, "hit": True},
                         "forward-button": {"x": 42, "y": 4, "w": 32, "h": 24, "hit": True},
                         "stop-reload-button": {"x": 79, "y": 4, "w": 32, "h": 24, "hit": True},
@@ -97,6 +99,8 @@ EXPECTED = {
     "floating_placeholder": {"placeholder": "rgba(0, 0, 0, 0)", "label": {"shown": True, "text": "ztt.test", "sameText": True, "samePlace": True}},  # Cmd+L floats the field: no Zen pill, the label stays
     "button_hover":     {tone: {"reload": ink, "siteData": ink, "copy": ink}
                          for tone, ink in [("light", [0, 0, 0, 0.07]), ("dark", [255, 255, 255, 0.07])]},  # hover background in the strip's ink at Zen's 7%
+    "caption_buttons":  {tone: {"glyph": True, "hover": True, "close": True} for tone in ["light", "dark"]},
+    "maximized_corner": {"cornerHitsClose": True, "closeBox": True},  # maximized, at the system's scale and at 1.25: the window's top-right pixel hits Close, whose visible box stays put; true on macOS
     "split_vertical":   {**SPLIT, "arrangement": "side by side", "paneGap": "> 0"},
     "split_horizontal": {**SPLIT, "arrangement": "stacked", "paneGap": "> 0"},
     "panel_anchor":     {"PanelUI-button": True, "zen-site-data-icon-button": True},
@@ -518,6 +522,20 @@ def main():
     for name in names:
         got = observations.get(name, "no observation")
         expected = json.loads(json.dumps(EXPECTED[name]).replace("{port}", str(server_port)))  # URLs with the server's port
+        if sys.platform == "linux" and not args.headful:
+            # Headless GTK keeps Zen's 1px top border. Slots are centred in the remaining 31px.
+            if name in ("geometry", "window_fullscreen"):
+                buttons = expected.get("geometry", expected)["buttons"]
+                for button in buttons.values():
+                    button["y"] += 0.5
+                if name == "window_fullscreen":
+                    # In headless GTK fullscreen, the empty caption box keeps the 5px margin
+                    # from toolbar.css in addition to the 5px end padding.
+                    buttons["PanelUI-button"]["rightInset"] = 10
+            elif name == "right_items":
+                expected["unified-extensions-button"]["y"] += 0.5
+            elif name == "host_idle":
+                expected["textRect"]["top"] += 0.5
         if args.headful and name == "copy_on_hover":
             expected["clipboard"] = "skipped: headful"
         if not matches(expected, got, 0 if name in EXACT else 2):

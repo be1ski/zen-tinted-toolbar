@@ -144,6 +144,29 @@
     margin-inline-start: 40px;
   }
 
+  /* Zen keeps the window's caption buttons at the strip's end on Windows (and on Linux without reversed GTK buttons; not
+     on macOS): the app menu's slot ends 5px before them, as before the card's edge without them, and Firefox's glyphs,
+     drawn in the inherited colour, take the icons'. */
+  #nav-bar .titlebar-buttonbox-container {
+    margin-inline-start: 5px;
+    color: var(--ztt-icon);
+  }
+
+  /* In a maximized window the screen's corner is Close's, as in Zen without the strip: an empty box of Close's reaches
+     over the gap above the strip (the wrapper's top padding, the separation) and past the strip's end (its 5px end
+     padding and its separation-wide end margin). Close's own box stays as it is: borders would be snapped to whole
+     device pixels apart from the margins that kept its place. Firefox draws the glyph with ::before. */
+  &[sizemode="maximized"] #nav-bar .titlebar-buttonbox-container .titlebar-close {
+    position: relative;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset-block: calc(-1 * var(--zen-element-separation)) 0;
+      inset-inline: 0 calc(-5px - var(--zen-element-separation));
+    }
+  }
+
   /* Firefox sizes the field's container to a height it measured (--urlbar-container-height, 42px set inline), which
      would reach below the strip and take the page's clicks there. */
   #urlbar-container {
@@ -203,8 +226,10 @@
   }
 
   /* Zen's hover and pressed backgrounds are 7% and 10% of the colour opposite to the window's scheme, which vanish on
-     a strip of the window's own tone: the strip's ink takes their place. The open field keeps Zen's. */
+     a strip of the window's own tone: the strip's ink takes their place, also on the caption buttons (close keeps
+     Firefox's red). The open field keeps Zen's. */
   #nav-bar .toolbarbutton-1,
+  #nav-bar .titlebar-button,
   .ztt-copy,
   #urlbar:not([breakout-extend]) #zen-site-data-icon-button {
     --toolbarbutton-background-color-hover: rgb(var(--ztt-ink) / 7%);

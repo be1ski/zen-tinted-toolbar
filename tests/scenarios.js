@@ -41,6 +41,9 @@ function within(promise, what, ms = 10000) {
 const getAddon = () => within(AddonManager.getAddonByID(ADDON_ID), "add-on looked up");
 
 const { gBrowser } = mainWindow;
+const MAC = mainWindow.AppConstants.platform === "macosx";
+const GTK = mainWindow.AppConstants.platform === "linux";
+const gtkGui = () => GTK && C?.headful;
 const SCHEME_PREF = "zen.view.window.scheme";
 const HIDE_EXTENSIONS_PREF = "zen.theme.hide-unified-extensions-button";
 const BLUE = [51, 102, 204];
@@ -78,11 +81,16 @@ const loadIn = (browser, url, loadFlags = 0) =>
 
 // Zen's empty tab (selected at startup) would load url in another tab, so a new blank tab is selected first.
 async function open(url) {
-  if (gBrowser.selectedTab.hasAttribute("zen-empty-tab")) {
+  const fromEmptyTab = gBrowser.selectedTab.hasAttribute("zen-empty-tab");
+  if (fromEmptyTab) {
     gBrowser.selectedTab = gBrowser.addTrustedTab("about:blank");
   }
   const browser = gBrowser.selectedBrowser;
-  mainWindow.openTrustedLinkIn(url, "current");
+  // A second about:blank load can replace the address just submitted by GTK's synchronous input.
+  const reuseBlank = gtkGui() && url === "about:blank" && (fromEmptyTab || browser.currentURI.spec === url);
+  if (!reuseBlank) {
+    mainWindow.openTrustedLinkIn(url, "current");
+  }
   await loadedIn(browser, url);
 }
 
@@ -430,6 +438,16 @@ const shownEl = el => {
   return !!el && r.width > 0 && r.height > 0 && style.visibility === "visible" && Number(style.opacity) > 0;
 };
 const hitEl = el => shownEl(el) && el.contains(mainWindow.document.elementFromPoint(...centreOf(el.getBoundingClientRect())));
+// Zen's placement flag is true even with a system titlebar or in headless GTK. Fullscreen brings the buttons back
+// with a system titlebar if GTK has client-side decorations. Check this independently of the visible box.
+const captionInStrip = () => mainWindow.gZenVerticalTabsManager.isWindowsStyledButtons &&
+  (!GTK || has(mainWindow, "customtitlebar") ||
+    (has(mainWindow, "inFullscreen") && mainWindow.matchMedia("(-moz-gtk-csd-available)").matches));
+const gtkHasButton = name => mainWindow.matchMedia(`(-moz-gtk-csd-${name}-button)`).matches;
+const captionBox = () => {
+  const box = mainWindow.document.querySelector("#nav-bar .titlebar-buttonbox-container");
+  return shownEl(box) ? box : null;
+};
 const shownWithLabel = el => {
   const hit = mainWindow.document.elementFromPoint(...centreOf(el.getBoundingClientRect()));
   const label = actions.host().shown;
@@ -454,6 +472,8 @@ const resultRowShown = () => {
   });
 };
 const paletteOpen = () => mainWindow.gURLBar.view.isOpen && mainWindow.gURLBar.getAttribute("zen-floating-urlbar") === "true";
+// With GTK event synthesis the field can already have focus while Zen is still opening the palette.
+const readyToType = () => mainWindow.gURLBar.focused && (!gtkGui() || paletteOpen());
 
 async function holds(fn, ms = 2000) {
   try {
@@ -463,9 +483,9 @@ async function holds(fn, ms = 2000) {
   }
 }
 
-// One OS-level mouse event at window coordinates: unlike a dispatched DOM event it moves :hover and focus as a user's
-// mouse does. Headless Zen never calls the observer of sendNativeMouseEvent, so this waits for the DOM event (a move
-// to where the pointer already is sends none).
+// GTK can't reliably warp the pointer on Wayland or XWayland, so use Gecko's trusted events and hit testing.
+// Headless Zen never calls the sendNativeMouseEvent observer, so wait for the DOM event
+// (a move to where the pointer already is sends none).
 async function nativeMouse(kind, x, y) {
   const wu = mainWindow.windowUtils;
   const [message, type] = {
@@ -473,6 +493,10 @@ async function nativeMouse(kind, x, y) {
     down: [wu.NATIVE_MOUSE_MESSAGE_BUTTON_DOWN, "mousedown"],
     up: [wu.NATIVE_MOUSE_MESSAGE_BUTTON_UP, "mouseup"],
   }[kind];
+  if (gtkGui()) {
+    mainWindow.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1 });
+    return;
+  }
   let listener;
   const seen = new Promise(resolve => mainWindow.addEventListener(type, (listener = resolve), { capture: true }));
   const scale = mainWindow.devicePixelRatio; // the event takes device pixels (2 per CSS pixel on a Retina display)
@@ -481,21 +505,24 @@ async function nativeMouse(kind, x, y) {
   mainWindow.removeEventListener(type, listener, { capture: true });
 }
 
-// Trusted key presses, as from the keyboard.
-function press(presses, meta = false) {
+// Trusted key presses, as from the keyboard. The scenarios' Cmd+L stands for the accel key: Ctrl+L off macOS.
+const ACCEL_L = MAC ? "Cmd+L" : "Ctrl+L";
+function press(presses, accel = false) {
   const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
   tip.beginInputTransactionForTests(mainWindow);
-  const metaKey = new mainWindow.KeyboardEvent("", { key: "Meta", code: "MetaLeft", keyCode: 224 });
-  if (meta) {
-    tip.keydown(metaKey);
+  const accelKey = new mainWindow.KeyboardEvent("", MAC
+    ? { key: "Meta", code: "MetaLeft", keyCode: 224 }
+    : { key: "Control", code: "ControlLeft", keyCode: 17 });
+  if (accel) {
+    tip.keydown(accelKey);
   }
   for (const [key, code, keyCode] of presses) {
     const event = new mainWindow.KeyboardEvent("", { key, code, keyCode });
     tip.keydown(event);
     tip.keyup(event);
   }
-  if (meta) {
-    tip.keyup(metaKey);
+  if (accel) {
+    tip.keyup(accelKey);
   }
 }
 
@@ -518,7 +545,7 @@ async function enterSlow() {
   await parkMouse();
   mainWindow.focus();
   press([["l", "KeyL", 76]], true);
-  await waitFor(() => u.focused, "the field focused by Cmd+L");
+  await waitFor(readyToType, `the field ready after ${ACCEL_L}`);
   typeIntoField(url);
   press([["Enter", "Enter", 13]]);
   await waitFor(() => !u.view.isOpen && actions.host().text === "ztt.test", "the loading page's host");
@@ -659,8 +686,18 @@ async function restoreWidth(width) {
   }
 }
 
-// From the full card width down: once where the label fits only off centre, then at px wide, zoomed there when zoom is
-// given; the card and the zoom are restored.
+// A card that gives the label the room of a px-wide card on macOS: where the strip holds the caption buttons, wider by
+// their room, which the label's fixed slots would lose.
+async function narrowCard(px) {
+  const box = captionBox();
+  const room = box ? box.getBoundingClientRect().width + parseFloat(mainWindow.getComputedStyle(box).marginInlineStart) : 0;
+  // GTK's caption spacing can end in half a pixel. Account for the whole pixels actually added by resizeBy.
+  await actions.setCardWidth(Math.round(px + room));
+  return GTK ? Math.round(room) : room;
+}
+
+// From the full card width down: once where the label fits only off centre, then at px wide as narrowCard gives it,
+// zoomed there when zoom is given; the card and the zoom are restored.
 async function narrowHost(px, zoom) {
   const width = mainWindow.outerWidth;
   await parkMouse(); // copy_on_hover leaves the pointer over the field, and the window narrows under it
@@ -678,14 +715,14 @@ async function narrowHost(px, zoom) {
       const uncut = text.scrollWidth <= text.clientWidth;
       const shiftedBeforeCut = (offCentre.centreOffset !== 0 && uncut && offCentre.clearLeft >= 8 && offCentre.clearRight >= 8) ||
         { full, fullSides, offCentre, offSides: sidesNow(), uncut };
-      await actions.setCardWidth(px);
+      const room = await narrowCard(px);
       // Zoomed on the narrow card: Zen's zoom button appears right of the label, and the label makes room for it.
       if (zoom) {
         await actions.setZoom(zoom);
       }
       const { card } = actions.measureGeometry();
       const zoomVisible = shownEl(mainWindow.document.getElementById("urlbar-zoom-button"));
-      return { ...(await settledHost()), cardW: round(card.right - card.left), shiftedBeforeCut, zoomVisible };
+      return { ...(await settledHost()), cardW: round(card.right - card.left - room), shiftedBeforeCut, zoomVisible };
     },
     async () => zoom && actions.setZoom(1),
     () => restoreWidth(width)
@@ -715,7 +752,9 @@ async function anchoredTo(id, panelId) {
     return { hit: false };
   }
   await within(shown, `${panelId} shown`);
-  const [b, p] = [button.getBoundingClientRect(), panel.getBoundingClientRect()];
+  // On GTK the popup's outer rectangle includes its shadow. panelContent draws the visible border.
+  const surface = GTK ? panel.panelContent : panel;
+  const [b, p] = [button.getBoundingClientRect(), surface.getBoundingClientRect()];
   const anchor = panel.anchorNode;
   const hidden = new Promise(resolve => panel.addEventListener("popuphidden", resolve, { once: true }));
   panel.hidePopup();
@@ -1122,10 +1161,14 @@ const actions = {
   },
 
   // Layout of the strip (#nav-bar) and its buttons, relative to the strip; elementFromPoint at a button's centre
-  // tells whether a click there reaches it.
+  // tells whether a click there reaches it. stripTop is from the top of Zen's layout: a normal window on Windows has a
+  // 1px frame row above it.
   measureGeometry() {
     const doc = mainWindow.document;
     const strip = doc.getElementById("nav-bar").getBoundingClientRect();
+    const box = captionBox();
+    const caption = box?.getBoundingClientRect();
+    const contentEnd = caption?.left ?? strip.right;
     const browser = gBrowser.selectedBrowser;
     const card = browser.closest(".browserSidebarContainer").getBoundingClientRect();
     const items = [...doc.querySelectorAll("#nav-bar-customization-target > *, #nav-bar > :is(toolbaritem, toolbarbutton)")]
@@ -1143,13 +1186,21 @@ const actions = {
         y: round(r.top - strip.top),
         w: round(r.width),
         h: round(r.height),
-        rightInset: round(strip.right - r.right),
+        rightInset: round(contentEnd - r.right),
         gapToNext: Number.isFinite(next) ? round(next - r.right) : null,
         hit: el.contains(doc.elementFromPoint(...centreOf(r))),
       };
     }
+    const captionButtons = [...(box?.querySelectorAll(".titlebar-button") ?? [])].filter(shownEl);
     return {
       strip: { x: round(strip.left), y: round(strip.top), w: round(strip.width), h: round(strip.height) },
+      stripTop: round(strip.top - doc.getElementById("zen-appcontent-navbar-wrapper").getBoundingClientRect().top),
+      caption: caption && {
+        rightInset: round(strip.right - caption.right),
+        y: round(caption.top - strip.top),
+        h: round(caption.height),
+        hit: captionButtons.length > 0 && captionButtons.every(hitEl),
+      },
       cardRightGap: round(mainWindow.innerWidth - card.right),
       card: { left: round(card.left), right: round(card.right) },
       pageTop: round(browser.getBoundingClientRect().top - strip.top),
@@ -1283,7 +1334,7 @@ const actions = {
   async typeAndBlur(text) {
     const u = mainWindow.gURLBar;
     await actions.clickAt(...fieldPoint());
-    await waitFor(() => u.focused && u.selectionStart === 0 && u.selectionEnd === u.value.length, "the address selected");
+    await waitFor(() => readyToType() && u.selectionStart === 0 && u.selectionEnd === u.value.length, "the address selected");
     press(typed(text));
     await waitFor(() => u.value === text, `${text} typed`);
     gBrowser.selectedBrowser.focus();
@@ -1299,7 +1350,7 @@ const actions = {
   async cmdL(text) {
     mainWindow.focus();
     press([["l", "KeyL", 76]], true);
-    await waitFor(() => mainWindow.gURLBar.focused, "the field focused by Cmd+L");
+    await waitFor(() => mainWindow.gURLBar.focused, `the field focused by ${ACCEL_L}`);
     press(typed(text));
   },
 
@@ -1332,6 +1383,11 @@ const actions = {
     const win = mainWindow.OpenBrowserWindow();
     await waitFor(() => win.gBrowserInit?.delayedStartupFinished && win.gZenWindowSync, "the synced window");
     await within(win.gZenWorkspaces.promiseInitialized, "spaces of the synced window");
+    // On Wayland, a maximized window can cover the others completely and freeze their strip transitions.
+    if (gtkGui()) {
+      win.restore();
+      await waitFor(() => win.document.documentElement.getAttribute("sizemode") === "normal", "the synced window restored");
+    }
     return windows().indexOf(win);
   },
 
@@ -1767,7 +1823,11 @@ const scenarios = {
       cardTopRadius: (c.card[0] === "0px" && c.card[1] === "0px") || c,
       stripShadow: (c.stripShadow !== "none" && c.stripShadow === c.cardShadow) || c,
       strip: { h: g.strip.h },
-      topGapEqualsRightGap: g.strip.y === g.cardRightGap || { stripTop: g.strip.y, cardRightGap: g.cardRightGap },
+      topGapEqualsRightGap: g.stripTop === g.cardRightGap || { stripTop: g.stripTop, cardRightGap: g.cardRightGap },
+      // 5: the nav bar's end padding, after the caption buttons.
+      captionButtons: g.caption
+        ? (g.caption.rightInset === 5 && g.caption.y === 0 && g.caption.h === g.strip.h && g.caption.hit) || g.caption
+        : !captionInStrip() || "not shown",
       edgesAligned: edges || { card: g.card, strip: g.strip },
       pageTop: g.pageTop,
       buttons: {
@@ -1939,6 +1999,148 @@ const scenarios = {
     return seen;
   },
 
+  // The caption buttons on a light and a dark strip: their glyphs in the strip's icon colour. On Windows minimize
+  // shows the strip's ink at Zen's 7%, and Close keeps Firefox's red and white as with the add-on disabled.
+  async caption_buttons() {
+    const doc = mainWindow.document;
+    const style = el => mainWindow.getComputedStyle(el);
+    const hovered = async (el, surface = el) => {
+      await actions.hoverMove(gBrowser.selectedBrowser.getBoundingClientRect(), el.getBoundingClientRect());
+      await waitFor(() => el.matches(":hover"), `${el.className} hovered`);
+      const read = await steady(() => ({ bg: parseCss(style(surface).backgroundColor), colour: parseCss(style(surface).color) }),
+        `${el.className} under the pointer`);
+      await parkMouse();
+      return read;
+    };
+    const seen = {};
+    for (const [tone, path, colour] of [["light", "/solid?c=f6f8fa", LIGHT], ["dark", "/solid?c=3366cc", BLUE]]) {
+      await shows(path, colour);
+      const box = captionBox();
+      if (!box) {
+        seen[tone] = captionInStrip() ? "not shown" : { glyph: true, hover: true, close: true };
+        continue;
+      }
+      const plain = [...box.querySelectorAll(".titlebar-button:not(.titlebar-close)")].filter(shownEl);
+      const icon = style(doc.querySelector("#reload-button > .toolbarbutton-icon")).fill;
+      if (GTK) {
+        // GTK paints the nested icon, including Close. Yaru and Adwaita use 15% of currentColor on hover.
+        await parkMouse();
+        const image = el => el.querySelector(".toolbarbutton-icon");
+        const close = box.querySelector(".titlebar-close");
+        const glyphs = [...plain, close].filter(shownEl).map(image).map(el => shownEl(el) && style(el).stroke);
+        const checkHover = async el => {
+          const surface = image(el);
+          const before = await steady(() => parseCss(style(surface).backgroundColor), `${el.className} at rest`);
+          const over = await hovered(el, surface);
+          const { bg } = over;
+          if (JSON.stringify(bg) === JSON.stringify(before)) {
+            return { before, bg };
+          }
+          if (mainWindow.matchMedia("(-moz-gtk-theme-family: breeze)").matches) {
+            // Breeze inverts the toolbox colours on hover and gives Close its own background.
+            const native = await whileDisabled(() => hovered(el, surface));
+            return JSON.stringify(over) === JSON.stringify(native) || { over, native };
+          }
+          const [r, g, b, alpha] = parseCss(icon);
+          // Gecko serializes the mixed alpha to three decimal places.
+          const tinted = bg[0] === r && bg[1] === g && bg[2] === b && Math.abs(bg[3] - alpha * 0.15) <= 0.001;
+          return tinted || { before, bg, icon };
+        };
+        const count = ["minimize", "maximize", "close"].filter(gtkHasButton).length;
+        seen[tone] = {
+          glyph: (glyphs.length === count && glyphs.every(c => c === icon)) || { count, glyphs, icon },
+          hover: plain.length ? await checkHover(plain[0]) : !gtkHasButton("minimize") && !gtkHasButton("maximize"),
+          close: shownEl(close) ? await checkHover(close) : !gtkHasButton("close"),
+        };
+        continue;
+      }
+      const glyphs = plain.map(el => style(el).color);
+      const ink = style(doc.getElementById("nav-bar")).getPropertyValue("--ztt-ink").trim().split(/\s+/).map(Number);
+      const { bg } = await hovered(plain[0]);
+      const close = () => hovered(captionBox().querySelector(".titlebar-close"));
+      const enabled = await close();
+      const disabled = await whileDisabled(close);
+      seen[tone] = {
+        glyph: glyphs.every(c => c === icon) || { glyphs, icon },
+        hover: JSON.stringify(bg) === JSON.stringify([...ink, 0.07]) || { hover: bg, ink },
+        close: JSON.stringify(enabled) === JSON.stringify(disabled) || { enabled, disabled },
+      };
+    }
+    return seen;
+  },
+
+  // In a maximized window the screen's top-right pixel hits Close, as in Zen without the add-on, while Close's visible
+  // (padding) box stays where it is in a normal window at the same scale: at the strip's top, 5px before its end. Read at
+  // the system's scale and at 1.25 device pixels per CSS pixel, where Gecko snaps border widths to whole device pixels.
+  // The normal reads are taken in the normal mode (Zen opens a new profile maximized on a small screen).
+  async maximized_corner() {
+    if (!captionInStrip() || (GTK && !gtkHasButton("close"))) {
+      return { cornerHitsClose: true, closeBox: true };
+    }
+    await shows("/solid?c=3366cc");
+    const doc = mainWindow.document;
+    const read = what => steady(() => {
+      const close = captionBox().querySelector(".titlebar-close");
+      const strip = doc.getElementById("nav-bar").getBoundingClientRect();
+      const box = close.getBoxQuads({ box: "padding" })[0].getBounds();
+      const hit = doc.elementFromPoint(mainWindow.innerWidth - 1, 0);
+      return {
+        corner: close.contains(hit) || hit?.id || hit?.className || hit?.localName || null,
+        box: { top: round(box.top - strip.top), rightInset: round(strip.right - box.right), w: round(box.width), h: round(box.height) },
+      };
+    }, `Close, ${what}`);
+    const mode = () => root().getAttribute("sizemode");
+    const setMode = async want => {
+      if (mode() !== want) {
+        want === "maximized" ? mainWindow.maximize() : mainWindow.restore();
+      }
+      await waitFor(() => mode() === want, `the window ${want}`);
+    };
+    const bounds = () => [mainWindow.screenX, mainWindow.screenY, mainWindow.outerWidth, mainWindow.outerHeight];
+    const start = { mode: mode(), bounds: bounds(), scale: mainWindow.devicePixelRatio };
+    const SCALE_PREF = "layout.css.devPixelsPerPx";
+    const scale = async value => {
+      if (value) {
+        Services.prefs.setCharPref(SCALE_PREF, String(value));
+      } else {
+        Services.prefs.clearUserPref(SCALE_PREF);
+      }
+      await waitFor(() => mainWindow.devicePixelRatio === (value || start.scale), `scale ${value || start.scale}`);
+    };
+    return withCleanup(
+      async () => {
+        await setMode("normal");
+        const normal = { system: await read("normal") };
+        await scale(1.25);
+        normal[1.25] = await read("normal at 1.25");
+        await setMode("maximized");
+        const maximized = { 1.25: await read("maximized at 1.25") };
+        await scale(null);
+        maximized.system = await read("maximized");
+        const same = key => JSON.stringify(maximized[key].box) === JSON.stringify(normal[key].box) &&
+          maximized[key].box.top === 0 && maximized[key].box.rightInset === 5;
+        return {
+          cornerHitsClose: (maximized.system.corner === true && maximized[1.25].corner === true) ||
+            { system: maximized.system.corner, 1.25: maximized[1.25].corner },
+          closeBox: (same("system") && same(1.25)) || {
+            system: { normal: normal.system.box, maximized: maximized.system.box },
+            1.25: { normal: normal[1.25].box, maximized: maximized[1.25].box },
+          },
+        };
+      },
+      () => scale(null),
+      async () => {
+        await setMode(start.mode);
+        if (start.mode === "normal") {
+          // Headless, restore() gives the window a default size of its own.
+          mainWindow.moveTo(start.bounds[0], start.bounds[1]);
+          mainWindow.resizeTo(start.bounds[2], start.bounds[3]);
+        }
+        await waitFor(() => JSON.stringify(bounds()) === JSON.stringify(start.bounds), "the window's bounds restored");
+      }
+    );
+  },
+
   split_vertical: () => splitView("vertical"),
   split_horizontal: () => splitView("horizontal"),
 
@@ -1998,7 +2200,9 @@ const scenarios = {
         await waitFor(() => other.gBrowserInit?.delayedStartupFinished, "the private window");
         await actions.focusWindow(1);
         const [inactiveAlpha, inactive] = await compare();
-        return { inactive, inactiveFaded: inactiveAlpha < 1 || inactiveAlpha, disabled, disabledFaded: disabledAlpha < 1 || disabledAlpha };
+        // Stock Zen on Windows does not fade an inactive window's toolbar buttons (measured): there inactive, the
+        // comparison with the add-on disabled, is the whole check.
+        return { inactive, inactiveFaded: !MAC || inactiveAlpha < 1 || inactiveAlpha, disabled, disabledFaded: disabledAlpha < 1 || disabledAlpha };
       },
       async () => {
         if (other && !other.closed) {
@@ -2094,7 +2298,7 @@ const scenarios = {
     await open(hostPage(DIGIT_HOST, "/path"));
     return withCleanup(
       async () => {
-        await actions.setCardWidth(400);
+        await narrowCard(400);
         const { endVisible } = await settledHost();
         const box = mainWindow.document.querySelector("#ztt-host .ztt-text").getBoundingClientRect();
         return { digitLed, trailingDot, cut: { startHidden: hostChars()[0].right <= box.left + 0.5, endVisible, leftToRight: hostInOrder() } };
@@ -2456,7 +2660,7 @@ const scenarios = {
     await parkMouse();
     mainWindow.focus();
     press([["l", "KeyL", 76]], true);
-    await waitFor(() => u.focused, "the field focused by Cmd+L");
+    await waitFor(readyToType, `the field ready after ${ACCEL_L}`);
     typeIntoField(hostPage("www.ztt.test", "/slow?c=3366cc"));
     press([["Enter", "Enter", 13]]);
     const seen = new Set();
@@ -2482,6 +2686,10 @@ const scenarios = {
     const url = await enterSlow();
     const browser = gBrowser.selectedBrowser;
     return withCleanup(async () => {
+      // With synchronous GTK clicks we can otherwise finish typing before Gecko starts the submitted load.
+      if (gtkGui()) {
+        await waitFor(() => browser.webProgress.isLoadingDocument, "the slow navigation started");
+      }
       await actions.typeAndBlur("draft text");
       const read = async () => {
         const { value, valueVisible } = await steady(actions.field, "the field");
@@ -2519,6 +2727,11 @@ const scenarios = {
   // Arc's strip and empty page are one colour.
   async empty_tab_strip() {
     await selectEmptyTab();
+    // GTK's synchronous mouse move can return while the previous tab is still on screen.
+    if (gtkGui()) {
+      const panel = gBrowser.selectedBrowser.closest(".browserSidebarContainer");
+      await waitFor(() => panel.classList.contains("deck-selected"), "the empty tab on screen");
+    }
     await waitFor(() => !mainWindow.document.getElementById("nav-bar").getAnimations().length, "the strip settled");
     const browser = gBrowser.selectedBrowser;
     return { transparent: browser.getAttribute("transparent"), strip: actions.strip().bg, page: parseCss(mainWindow.getComputedStyle(browser).backgroundColor) };
