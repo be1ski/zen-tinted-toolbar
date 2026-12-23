@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Zen Tinted Toolbar",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Turn Zen Browser's toolbar into a slim strip in the colour of the page, like Arc.",
   "homepage_url": "https://github.com/be1ski/zen-tinted-toolbar",
   "icons": { "48": "icon.svg", "96": "icon.svg" },

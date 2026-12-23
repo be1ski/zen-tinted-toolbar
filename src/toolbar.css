@@ -1,7 +1,7 @@
 /* Zen Tinted Toolbar. Every rule sits in this block: Multiple toolbars with the sidebar expanded on the left, and
-   none of the states that keep Zen's own look. The parent sets ztt, ztt-scheme, ztt-tone, ztt-fallback and --ztt-bg
-   on the root. Sizes are Arc's, in CSS px. */
-:root[ztt][zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"], [zen-compact-mode="true"], [zen-right-side="true"], [zen-has-bookmarks], [zen-little-window], [popup-window], [customizing], [inDOMFullscreen], [chromehidden~="toolbar"]):not(:has(#sidebar-box:not([hidden]))) {
+   none of the states that keep Zen's own look. The parent sets ztt, ztt-scheme, ztt-tone, ztt-fallback, --ztt-bg
+   and ztt-hides-toolbar (Compact Mode hides the toolbar too) on the root. Sizes are Arc's, in CSS px. */
+:root[ztt][zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"], [zen-compact-mode="true"][ztt-hides-toolbar], [zen-right-side="true"], [zen-has-bookmarks], [zen-little-window], [popup-window], [customizing], [inDOMFullscreen], [chromehidden~="toolbar"]):not(:has(#sidebar-box:not([hidden]))) {
   /* The strip is the card's top 32px: Zen's card gap above it, then a 1px separator, then the card. */
   #zen-appcontent-navbar-wrapper {
     padding-block: var(--zen-element-separation) 1px;
@@ -48,6 +48,21 @@
       background: linear-gradient(var(--ztt-separator), var(--ztt-separator)), var(--ztt-strip);
       transition: inherit;
       pointer-events: none;
+    }
+  }
+
+  /* Compact Mode with the sidebar away: Zen's card gap is on both sides. Where the window buttons are on the left, Zen
+     sets its own left and right margins, !important. */
+  &[zen-compact-mode="true"]:not([zen-compact-animating]) #nav-bar {
+    margin-inline: var(--zen-element-separation) !important;
+  }
+
+  /* No card gap (Compact Mode in fullscreen, a separation of 0): Zen's card has square corners and no shadow. */
+  &[zen-no-padding="true"] #nav-bar {
+    --ztt-radius: 0px;
+
+    &::before {
+      display: none;
     }
   }
 
@@ -113,6 +128,11 @@
         display: none;
       }
     }
+
+    /* Over Compact Mode's margins above; the panes reach past the card's right edge in right-to-left windows too. */
+    &[zen-compact-mode="true"] #nav-bar {
+      margin-right: calc(var(--zen-element-separation) - 1px) !important;
+    }
   }
 
   /* Every toolbar button gets a 32x24 slot: back, forward, reload 5px apart from the card's left edge; the app menu's
@@ -138,10 +158,15 @@
     }
   }
 
-  /* In front of the app menu: 4px, the site-data button's slot, 4px. */
+  /* In front of the app menu: 4px, the site-data button's slot, 4px. As the item's padding, not its margin: Firefox
+     keeps a toolbaritem's box out of the window's drag area, and Windows takes clicks on that area for the title bar. */
   #PanelUI-button {
+    padding: 2px 0; /* the site-data button is 4px taller than the app menu's */
+    padding-inline-start: 40px;
+  }
+
+  #PanelUI-menu-button {
     anchor-name: --ztt-app-menu;
-    margin-inline-start: 40px;
   }
 
   /* Zen keeps the window's caption buttons at the strip's end on Windows (and on Linux without reversed GTK buttons; not
@@ -150,13 +175,15 @@
   #nav-bar .titlebar-buttonbox-container {
     margin-inline-start: 5px;
     color: var(--ztt-icon);
+    --zen-toolbar-element-bg: rgb(var(--ztt-ink) / 15%); /* macOS, in Compact Mode: the dots Zen draws until hovered */
   }
 
   /* In a maximized window the screen's corner is Close's, as in Zen without the strip: an empty box of Close's reaches
      over the gap above the strip (the wrapper's top padding, the separation) and past the strip's end (its 5px end
      padding and its separation-wide end margin). Close's own box stays as it is: borders would be snapped to whole
-     device pixels apart from the margins that kept its place. Firefox draws the glyph with ::before. */
-  &[sizemode="maximized"] #nav-bar .titlebar-buttonbox-container .titlebar-close {
+     device pixels apart from the margins that kept its place. Firefox draws the glyph with ::before. Not with the window
+     buttons on the left (in the strip in Compact Mode), where Close's neighbour is there instead. */
+  &[sizemode="maximized"]:not([zen-window-buttons-reversed="true"]) #nav-bar .titlebar-buttonbox-container .titlebar-close {
     position: relative;
 
     &::after {
@@ -214,7 +241,7 @@
     position: fixed;
     position-anchor: --ztt-app-menu;
     top: calc(anchor(top) - 2px);
-    right: calc(anchor(left) + 4px);
+    inset-inline-end: calc(anchor(start) + 4px);
   }
 
   /* The icon colours replace Firefox's fading by opacity. Reload's brief disabled state after a load stays unshown,
@@ -238,6 +265,14 @@
     --urlbar-box-background-color-active: var(--toolbarbutton-background-color-active);
   }
 
+  /* Zen's zoom button, also on a page without a label (a local file): its own backgrounds are the scheme's (white in a
+     light one), under a text in the strip's tone. */
+  #urlbar:not([breakout-extend]) #urlbar-zoom-button {
+    --urlbar-box-background-color: rgb(var(--ztt-ink) / 7%);
+    --urlbar-box-background-color-hover: rgb(var(--ztt-ink) / 15%);
+    --urlbar-box-background-color-active: rgb(var(--ztt-ink) / 20%);
+  }
+
   #nav-bar .toolbarbutton-1:not(.webextension-browser-action):is([disabled], :-moz-window-inactive) {
     opacity: 1;
   }
@@ -249,7 +284,7 @@
   /* The host label, over the strip: a 24px identity slot, 3.5px, the host (16px line box), 3.5px, a 24px copy slot, so the
      host's centre is the group's (Arc centres the host itself); the slots take no width where their icons are not
      shown (the empty field's placeholder). The outer columns keep it centred on the card while it fits with 8px to
-     spare on each side (the parent measures --ztt-left and --ztt-right), then shift it, then cut the host at its start.
+     spare on each side (the parent measures --ztt-start and --ztt-end), then shift it, then cut the host at its start.
      Clicks go through to the field, except on the copy button. Zen's field container is z-index 1; the label, later in
      the tree, stacks over it. */
   #ztt-host {
@@ -257,7 +292,7 @@
     inset: 0;
     z-index: 1;
     grid-template-columns:
-      minmax(var(--ztt-left, 0px), 1fr) auto minmax(0, max-content) auto minmax(var(--ztt-right, 0px), 1fr);
+      minmax(var(--ztt-start, 0px), 1fr) auto minmax(0, max-content) auto minmax(var(--ztt-end, 0px), 1fr);
     align-items: center;
     color: var(--ztt-text);
     pointer-events: none;
@@ -344,6 +379,11 @@
     .urlbar-input-box {
       margin-inline: 8px 4px;
       opacity: 0;
+
+      /* Firefox keeps the box itself left to right. */
+      &:dir(rtl) {
+        margin-inline: 4px 8px;
+      }
     }
 
     :is(#identity-icon-box, #zen-copy-url-button, #page-action-buttons > :not(#urlbar-zoom-button)) {
@@ -353,7 +393,8 @@
     #urlbar-zoom-button {
       position: fixed;
       position-anchor: --ztt-copy;
-      left: anchor(right);
+      position-visibility: always; /* also while the copy button is hidden */
+      inset-inline-start: anchor(end);
       top: anchor(center);
       translate: 0 -50%;
       margin: 0;

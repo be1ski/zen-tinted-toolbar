@@ -46,8 +46,12 @@ GEOMETRY = {"stripTopRadius": True, "cardTopRadius": True, "stripShadow": True,
             "buttons": {"back-button": {"x": 5, "y": 4, "w": 32, "h": 24, "hit": True},
                         "forward-button": {"x": 42, "y": 4, "w": 32, "h": 24, "hit": True},
                         "stop-reload-button": {"x": 79, "y": 4, "w": 32, "h": 24, "hit": True},
-                        "PanelUI-button": {"rightInset": 5, "y": 4, "w": 32, "h": 24, "hit": True},
+                        "PanelUI-menu-button": {"rightInset": 5, "y": 4, "w": 32, "h": 24, "hit": True},
                         "zen-site-data-icon-button": {"gapToNext": 4, "y": 2, "w": 32, "h": 28, "hit": True}}}
+
+COMPACT = {**{k: v for k, v in GEOMETRY.items() if k not in ("captionButtons", "buttons", "stripTopRadius", "stripShadow")},
+           "backButton": {"y": 4, "w": 32, "h": 24, "hit": True}, "forwardAfterBack": 37,
+           "colour": {"bg": [51, 102, 204], "tone": "dark", "fallback": False}}
 
 SPLIT = {"stripSpansSplit": True, "gapBelow": "--zen-element-separation", "stripRadiusAll": True,
          "panesKeepRadius": True, "panesKeepShadow": True, "focusOutline": True,
@@ -92,21 +96,24 @@ EXPECTED = {
                          "dark": {"icon": [255, 255, 255, 0.67], "disabled": [255, 255, 255, 0.25]},  # Arc's: 55% black, 67% white
                          "inactiveIconAlpha": 0.25},
     "modes_keep_zen":   {mode: {"modeActive": True, "sameAsDisabled": True} for mode in
-                         ["single-toolbar", "compact", "bookmarks", "collapsed-sidebar", "right-side", "customize",
+                         ["single-toolbar", "compact-hidden-toolbar", "bookmarks", "collapsed-sidebar", "right-side", "customize",
                           "dom-fullscreen", "sidebar-panel", "popup", "little-zen"]},
     "window_fullscreen": {"modeActive": True, "geometry": GEOMETRY, "strip": {"bg": [51, 102, 204], "tone": "dark", "fallback": False}},  # the window fullscreen keeps the strip
+    "compact_mode":     {"modeActive": True, "window": {**COMPACT, "corners": "the card's", "shadow": "the card's"}, "dotsInInk": True, "stripSpansSplit": True,
+                         "rtlEdgesAligned": True, "rtlStripSpansSplit": True, "rtlButtonsApart": True, "closeKeepsToBox": True,
+                         "fullscreen": {**COMPACT, "corners": "square", "shadow": "none"}},  # only the sidebar hidden: keeps the strip
     "palette_identity": {"before": True, "during": True, "pending": False},  # a click opens the palette over ztt.test
     "floating_placeholder": {"placeholder": "rgba(0, 0, 0, 0)", "label": {"shown": True, "text": "ztt.test", "sameText": True, "samePlace": True}},  # Cmd+L floats the field: no Zen pill, the label stays
-    "button_hover":     {tone: {"reload": ink, "siteData": ink, "copy": ink}
-                         for tone, ink in [("light", [0, 0, 0, 0.07]), ("dark", [255, 255, 255, 0.07])]},  # hover background in the strip's ink at Zen's 7%
+    "button_hover":     {"hostless": {"labelShown": False, "zoomInInk": True}, **{tone: {"reload": ink, "siteData": ink, "copy": ink, "zoom": ink, "zoomHover": ink[:3] + [0.15]}
+                         for tone, ink in [("light", [0, 0, 0, 0.07]), ("dark", [255, 255, 255, 0.07])]}},  # hover background in the strip's ink at Zen's 7%
     "caption_buttons":  {tone: {"glyph": True, "hover": True, "close": True} for tone in ["light", "dark"]},
     "maximized_corner": {"cornerHitsClose": True, "closeBox": True},  # maximized, at the system's scale and at 1.25: the window's top-right pixel hits Close, whose visible box stays put; true on macOS
     "split_vertical":   {**SPLIT, "arrangement": "side by side", "paneGap": "> 0"},
     "split_horizontal": {**SPLIT, "arrangement": "stacked", "paneGap": "> 0"},
-    "panel_anchor":     {"PanelUI-button": True, "zen-site-data-icon-button": True},
+    "panel_anchor":     {"PanelUI-menu-button": True, "zen-site-data-icon-button": True},
     "action_fade":      {"inactive": True, "inactiveFaded": True, "disabled": True, "disabledFaded": True},  # an extension's navbar button: Firefox's fade, as with the add-on disabled
     "right_items":      {"unified-extensions-button": {"w": 32, "h": 24, "y": 4, "hit": True, "leftOfSiteData": True},
-                         "zen-site-data-icon-button": {"gapToNext": 4}},  # extensions button shown (Zen hides it by default)
+                         "zen-site-data-icon-button": {"gapToNext": 4, "offDragArea": True}},  # extensions button shown (Zen hides it by default)
     "page_top_clickable": {"pageTop+1": True, "pageTop+3": True, "fieldInStrip": True},  # at the field's centre x
     "host_idle":      {"shown": True, "text": "ztt.test", "centreOffset": 0, "textRect": {"top": 8, "h": 16}, "bgTransparent": True, "valueVisible": False},  # http://www.ztt.test:<port>/path?q=1
     "host_idn":       {"textEqualsDisplayHost": True},          # http://xn--80akhbyknj4f.ztt.test:<port>/path
@@ -531,7 +538,10 @@ def main():
                 if name == "window_fullscreen":
                     # In headless GTK fullscreen, the empty caption box keeps the 5px margin
                     # from toolbar.css in addition to the 5px end padding.
-                    buttons["PanelUI-button"]["rightInset"] = 10
+                    buttons["PanelUI-menu-button"]["rightInset"] = 10
+            elif name == "compact_mode":
+                for mode in ("window", "fullscreen"):
+                    expected[mode]["backButton"]["y"] += 0.5
             elif name == "right_items":
                 expected["unified-extensions-button"]["y"] += 0.5
             elif name == "host_idle":

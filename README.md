@@ -4,7 +4,7 @@ Turn [Zen](https://zen-browser.app/)’s toolbar into a slim strip in the colour
 
 <img src="demo.webp" alt="The toolbar's colour follows the page">
 
-Works in the Multiple toolbars layout with the sidebar expanded on the left, Compact Mode off, the bookmarks toolbar hidden and Firefox sidebars closed.
+Works in the Multiple toolbars layout with the sidebar expanded on the left, Compact Mode off or hiding only the sidebar, the bookmarks toolbar hidden and Firefox sidebars closed.
 
 ## Install
 

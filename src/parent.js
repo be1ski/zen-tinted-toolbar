@@ -16,6 +16,7 @@ const ZEN = {
   copyL10nId: "zen-urlbar-copy-url-button",
   spaceColor: "--zen-main-browser-background",
   schemePref: "zen.view.window.scheme", // 0 dark, 1 light, 2 system (Zen's default)
+  hideToolbarPref: "zen.view.compact.hide-toolbar", // Compact Mode hides the toolbar too, not only the sidebar
   // Set by Zen's window sync on the tab whose window shows its contents: at a swap's EndSwapDocShells, on the receiving
   // tab and not on the giving one.
   contentsVisible: "_zenContentsVisible",
@@ -309,7 +310,7 @@ function setLabel(host, { text, pending, empty, icon }) {
 }
 
 // The label's grid keeps clear of the items around the field's text box (CSS spaces that box 8px from them) and of
-// the zoom button, which the stylesheet puts right of the label: zoomWidth is its layout width, as the observer gives
+// the zoom button, which the stylesheet puts after the label: zoomWidth is its layout width, as the observer gives
 // it (its rect goes through Firefox's pulse on each zoom change, which starts at scale(0)).
 function measure(win, zoomWidth) {
   const doc = win.document;
@@ -319,8 +320,10 @@ function measure(win, zoomWidth) {
   const strip = doc.querySelector(ZEN.navBar).getBoundingClientRect();
   const box = doc.querySelector(ZEN.inputBox).getBoundingClientRect();
   const host = doc.getElementById(HOST);
-  host.style.setProperty("--ztt-left", `${box.left - strip.left}px`);
-  host.style.setProperty("--ztt-right", `${strip.right - box.right + zoomWidth}px`);
+  const sides = [box.left - strip.left, strip.right - box.right];
+  const [start, end] = host.matches(":dir(rtl)") ? sides.reverse() : sides;
+  host.style.setProperty("--ztt-start", `${start}px`);
+  host.style.setProperty("--ztt-end", `${end + zoomWidth}px`);
 }
 
 // Zen's own listeners run first, so the identity icon is Zen's by then.
@@ -412,7 +415,7 @@ function attach(win) {
     change(
       () => root.setAttribute("ztt", ""),
       () => {
-        for (const name of ["ztt", "ztt-scheme", "ztt-tone", "ztt-fallback", "ztt-instant"]) {
+        for (const name of ["ztt", "ztt-scheme", "ztt-tone", "ztt-fallback", "ztt-instant", "ztt-hides-toolbar"]) {
           root.removeAttribute(name);
         }
         root.style.removeProperty("--ztt-bg");
@@ -451,6 +454,14 @@ function attach(win) {
     change(
       () => Services.prefs.addObserver(ZEN.schemePref, onScheme),
       () => Services.prefs.removeObserver(ZEN.schemePref, onScheme)
+    );
+    const onHideToolbar = logged(() =>
+      root.toggleAttribute("ztt-hides-toolbar", Services.prefs.getBoolPref(ZEN.hideToolbarPref, false))
+    );
+    onHideToolbar();
+    change(
+      () => Services.prefs.addObserver(ZEN.hideToolbarPref, onHideToolbar),
+      () => Services.prefs.removeObserver(ZEN.hideToolbarPref, onHideToolbar)
     );
     change(
       () => gBrowser.addTabsProgressListener(progress),

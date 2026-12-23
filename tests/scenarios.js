@@ -326,6 +326,9 @@ const zttAttrs = win => [...win.document.documentElement.attributes].map(a => a.
 const is = (win, name) => win.document.documentElement.getAttribute(name) === "true";
 const boolPref = (name, value) => on => Services.prefs.setBoolPref(name, on ? value : !value);
 
+// Compact Mode, null while Zen animates into or out of it: it ignores a switch then.
+const compactHolds = w => (has(w, "zen-compact-animating") ? null : is(w, "zen-compact-mode"));
+
 // The states that keep Zen's own look: set(on) switches a mode of the main window, open() opens a window in it;
 // holds(win) is the mode's own state.
 const MODES = {
@@ -334,7 +337,14 @@ const MODES = {
     set: on => {
       mainWindow.gZenCompactModeManager.preference = on;
     },
-    holds: w => is(w, "zen-compact-mode"),
+    holds: compactHolds,
+  },
+  "compact-hidden-toolbar": {
+    set: on => {
+      setPref("zen.view.compact.hide-toolbar", on);
+      mainWindow.gZenCompactModeManager.preference = on;
+    },
+    holds: compactHolds,
   },
   bookmarks: {
     set: on => mainWindow.CustomizableUI.setToolbarVisibility("PersonalToolbar", on),
@@ -597,7 +607,7 @@ function sideItems() {
   const items = [
     ...doc.getElementById("nav-bar-customization-target").children,
     ...box.parentNode.children,
-    ...doc.querySelectorAll("#nav-bar > :is(toolbarbutton, toolbaritem), #zen-site-data-icon-button"),
+    ...doc.querySelectorAll("#nav-bar > :is(toolbarbutton, toolbaritem):not(#PanelUI-button), #PanelUI-menu-button, #zen-site-data-icon-button"),
   ].filter(el => el.id !== "urlbar-container" && el !== box && shownEl(el));
   const x = el => centreOf(el.getBoundingClientRect())[0];
   return { left: items.filter(el => x(el) < middle), right: items.filter(el => x(el) >= middle) };
@@ -1171,11 +1181,11 @@ const actions = {
     const contentEnd = caption?.left ?? strip.right;
     const browser = gBrowser.selectedBrowser;
     const card = browser.closest(".browserSidebarContainer").getBoundingClientRect();
-    const items = [...doc.querySelectorAll("#nav-bar-customization-target > *, #nav-bar > :is(toolbaritem, toolbarbutton)")]
+    const items = [...doc.querySelectorAll("#nav-bar-customization-target > *, #nav-bar > :is(toolbaritem, toolbarbutton):not(#PanelUI-button), #PanelUI-menu-button")]
       .map(el => el.getBoundingClientRect())
       .filter(r => r.width > 0);
     const buttons = {};
-    const ids = ["back-button", "forward-button", "stop-reload-button", "unified-extensions-button", "PanelUI-button",
+    const ids = ["back-button", "forward-button", "stop-reload-button", "unified-extensions-button", "PanelUI-menu-button",
       "zen-site-data-icon-button"];
     for (const id of ids) {
       const el = doc.getElementById(id);
@@ -1834,7 +1844,7 @@ const scenarios = {
         "back-button": pick("back-button", "x", "y", "w", "h", "hit"),
         "forward-button": pick("forward-button", "x", "y", "w", "h", "hit"),
         "stop-reload-button": pick("stop-reload-button", "x", "y", "w", "h", "hit"),
-        "PanelUI-button": pick("PanelUI-button", "rightInset", "y", "w", "h", "hit"),
+        "PanelUI-menu-button": pick("PanelUI-menu-button", "rightInset", "y", "w", "h", "hit"),
         "zen-site-data-icon-button": pick("zen-site-data-icon-button", "gapToNext", "y", "w", "h", "hit"),
       },
     };
@@ -1899,7 +1909,8 @@ const scenarios = {
     await shows("/solid?c=3366cc");
     const seen = {};
     // The window fullscreen keeps the strip (window_fullscreen); only DOM fullscreen hands the screen to the page.
-    for (const name of Object.keys(MODES).filter(n => n !== "window-fullscreen")) {
+    // Compact Mode keeps it too while the toolbar stays shown (compact_mode).
+    for (const name of Object.keys(MODES).filter(n => !["window-fullscreen", "compact"].includes(n))) {
       let modeActive, enabled, disabled;
       await withCleanup(
         async () => {
@@ -1925,6 +1936,82 @@ const scenarios = {
       }),
       () => actions.setMode({ name: "window-fullscreen", on: false })
     ),
+
+  // Compact Mode hiding only the sidebar, Zen's default, in a window and in the window fullscreen: the strip spans the
+  // card, in fullscreen square and without a shadow, as Zen's card there. Zen puts the sidebar's top buttons (on macOS
+  // the window buttons too) in front of back, so no x is checked.
+  async compact_mode() {
+    const navBar = mainWindow.document.getElementById("nav-bar");
+    const seen = async () => {
+      const { stripTopRadius, stripShadow, cardTopRadius, strip, topGapEqualsRightGap, edgesAligned, pageTop, buttons } =
+        await scenarios.geometry();
+      const topRadii = radii(mainWindow.getComputedStyle(navBar)).slice(0, 2);
+      const shadowShown = mainWindow.getComputedStyle(navBar, "::before").display !== "none";
+      const { x: back, ...backButton } = buttons["back-button"];
+      return {
+        cardTopRadius, strip, topGapEqualsRightGap, edgesAligned, pageTop, backButton,
+        forwardAfterBack: buttons["forward-button"].x - back,
+        corners: stripTopRadius === true ? "the card's" : topRadii.every(r => r === "0px") ? "square" : topRadii,
+        shadow: shadowShown ? stripShadow === true && "the card's" : "none",
+        colour: actions.strip(),
+      };
+    };
+    // Right to left: the site-data button 4px right of the app menu, Zen's zoom button at the copy slot's left. On a
+    // narrow card a long host is cut, and the whole group keeps 8px to the buttons on both sides.
+    const rtlButtons = async () => {
+      const width = mainWindow.outerWidth;
+      const rect = selector => mainWindow.document.querySelector(selector).getBoundingClientRect();
+      await open(hostPage(LONG_HOST, "/path"));
+      return withCleanup(
+        async () => {
+          await settledHost();
+          await narrowCard(540); // Firefox hides the zoom button in a window up to 550px wide
+          await actions.setZoom(1.5);
+          const gaps = await steady(() => {
+            const { left, right } = sideItems();
+            return {
+              siteData: round(rect("#zen-site-data-icon-button").left - rect("#PanelUI-menu-button").right),
+              zoom: round(rect("#ztt-host .ztt-copy").left - rect("#urlbar-zoom-button").right),
+              clearLeft: round(rect("#urlbar-zoom-button").left - Math.max(...left.map(el => el.getBoundingClientRect().right))),
+              clearRight: round(Math.min(...right.map(el => el.getBoundingClientRect().left)) - rect("#ztt-host .ztt-identity").right),
+            };
+          }, "the right-to-left buttons");
+          return (gaps.siteData === 4 && gaps.zoom === 0 && gaps.clearLeft >= 8 && gaps.clearRight >= 8) || gaps;
+        },
+        () => actions.setZoom(1),
+        () => restoreWidth(width)
+      );
+    };
+    return withCleanup(
+      async () => {
+        const modeActive = await actions.setMode({ name: "compact", on: true });
+        const inWindow = await seen();
+        // macOS: until hovered, Zen draws the window buttons as three dots, here in the strip's ink.
+        const box = navBar.querySelector(".titlebar-buttonbox-container");
+        const dots = box && mainWindow.getComputedStyle(box).backgroundImage;
+        const dotsInInk = !MAC || !!dots?.includes("rgba(255, 255, 255, 0.15)") || { dots };
+        const { stripSpansSplit } = await splitView("vertical");
+        root().setAttribute("dir", "rtl");
+        const { edgesAligned: rtlEdgesAligned } = await scenarios.geometry();
+        const { stripSpansSplit: rtlStripSpansSplit } = await splitView("vertical");
+        const rtlButtonsApart = await rtlButtons();
+        root().removeAttribute("dir");
+        // With the window buttons on the left, Close has a neighbour at its right: no hit area past its box.
+        // Only the attribute the stylesheet reads changes, not the window.
+        const sizemode = root().getAttribute("sizemode");
+        root().setAttribute("sizemode", "maximized");
+        const close = mainWindow.document.querySelector("#nav-bar .titlebar-close");
+        const closeKeepsToBox = !is(mainWindow, "zen-window-buttons-reversed") ||
+          (!!close && mainWindow.getComputedStyle(close, "::after").content === "none");
+        root().setAttribute("sizemode", sizemode);
+        await actions.setMode({ name: "window-fullscreen", on: true });
+        return { modeActive, window: inWindow, dotsInInk, stripSpansSplit, rtlEdgesAligned, rtlStripSpansSplit, rtlButtonsApart, closeKeepsToBox, fullscreen: await seen() };
+      },
+      () => root().removeAttribute("dir"),
+      () => actions.setMode({ name: "window-fullscreen", on: false }),
+      () => actions.setMode({ name: "compact", on: false })
+    );
+  },
 
   // A click opens Zen's palette over a loaded page; Zen marks its field invalid while it is open. The strip keeps the
   // label of the page with its identity icon, as it was before the click.
@@ -1967,7 +2054,8 @@ const scenarios = {
   },
 
   // Zen's hover background is 7% of the colour opposite to the window's scheme, which vanishes on a strip of the
-  // window's own tone; on the strip it takes the strip's ink.
+  // window's own tone; on the strip it takes the strip's ink. So does Zen's zoom button, idle too: its background is
+  // the scheme's (white in a light one), under a text in the strip's tone.
   async button_hover() {
     const doc = mainWindow.document;
     const background = el =>
@@ -1994,8 +2082,33 @@ const scenarios = {
       await actions.hoverMove(page, text.getBoundingClientRect());
       const copyBg = await hovered(text.getBoundingClientRect(), copy);
       await parkMouse();
-      seen[tone] = { reload: reloadBg, siteData: siteDataBg, copy: copyBg };
+      const zoom = doc.getElementById("urlbar-zoom-button");
+      const [zoomBg, zoomHoverBg] = await withCleanup(
+        async () => {
+          await actions.setZoom(1.5);
+          const idle = await steady(() => background(zoom), "the zoom button's background");
+          return [idle, await hovered(page, zoom)];
+        },
+        parkMouse,
+        () => actions.setZoom(1)
+      );
+      seen[tone] = { reload: reloadBg, siteData: siteDataBg, copy: copyBg, zoom: zoomBg, zoomHover: zoomHoverBg };
     }
+    // A page without a host has no label: the zoom button stays in Zen's place, on the same strip. On an about: page
+    // the strip is always the fallback (Firefox lets an add-on into local files only when the user allows it).
+    seen.hostless = await withCleanup(
+      async () => {
+        await open("about:license");
+        await expectStrip(s => s.fallback, "fallback on about:license");
+        const { tone } = stripOf(mainWindow);
+        await actions.setZoom(1.5);
+        const zoom = doc.getElementById("urlbar-zoom-button");
+        const bg = await steady(() => background(zoom), "the zoom button's background without a label");
+        const inInk = JSON.stringify(bg) === JSON.stringify([...(tone === "dark" ? [255, 255, 255] : [0, 0, 0]), 0.07]);
+        return { labelShown: shownEl(doc.getElementById("ztt-host")), zoomInInk: (shownEl(zoom) && inInk) || { bg, tone } };
+      },
+      () => actions.setZoom(1)
+    );
     return seen;
   },
 
@@ -2147,7 +2260,7 @@ const scenarios = {
   async panel_anchor() {
     await shows("/solid?c=3366cc");
     return {
-      "PanelUI-button": await anchoredTo("PanelUI-button", "appMenu-popup"),
+      "PanelUI-menu-button": await anchoredTo("PanelUI-menu-button", "appMenu-popup"),
       "zen-site-data-icon-button": await anchoredTo("zen-site-data-icon-button", "zen-unified-site-data-panel"),
     };
   },
@@ -2225,6 +2338,13 @@ const scenarios = {
   // With Zen's extensions button shown (hidden by default), it takes a 32x24 slot left of the site-data button, which
   // keeps its place 4px left of the app menu.
   async right_items() {
+    // Windows takes clicks on the window's drag area for the title bar; Firefox keeps a toolbaritem's box out of it.
+    const offDragArea = () => {
+      const [slot, site] = ["PanelUI-button", "zen-site-data-icon-button"].map(id => mainWindow.document.getElementById(id));
+      const [a, b] = [slot, site].map(el => el.getBoundingClientRect());
+      return (slot.localName === "toolbaritem" && a.left <= b.left && a.right >= b.right && a.top <= b.top && a.bottom >= b.bottom) ||
+        { slot: a.toJSON(), site: b.toJSON() };
+    };
     await shows("/solid?c=3366cc");
     const extensions = mainWindow.document.getElementById("unified-extensions-button");
     setPref(HIDE_EXTENSIONS_PREF, false);
@@ -2240,7 +2360,7 @@ const scenarios = {
           hit: ext.hit,
           leftOfSiteData: round(ext.x + ext.w) <= site.x || { extensions: [ext.x, ext.w], siteData: site.x },
         },
-        "zen-site-data-icon-button": { gapToNext: site.gapToNext },
+        "zen-site-data-icon-button": { gapToNext: site.gapToNext, offDragArea: offDragArea() },
       };
     } finally {
       Services.prefs.clearUserPref(HIDE_EXTENSIONS_PREF);
@@ -3043,6 +3163,7 @@ const scenarios = {
   // Zen's zoom button shows only off the default zoom, right of the copy slot, and the label stays centred.
   async zoom_visible() {
     await open(hostPage());
+    await parkMouse(); // seen without the pointer over the strip, while the copy button beside it is hidden
     const doc = mainWindow.document;
     const zoom = doc.getElementById("urlbar-zoom-button");
     try {
@@ -3052,7 +3173,7 @@ const scenarios = {
       const { centreOffset } = await settledHost();
       const [z, copy] = [zoom, doc.querySelector("#ztt-host .ztt-copy")].map(el => el?.getBoundingClientRect());
       const besideCopy = !!copy && z.left >= copy.right - 0.5 && Math.abs(centreOf(z)[1] - centreOf(copy)[1]) <= 1;
-      return { zoom100, zoom150: (shownEl(zoom) && besideCopy) || { shown: shownEl(zoom), zoom: z?.toJSON(), copy: copy?.toJSON() ?? null }, centreOffset };
+      return { zoom100, zoom150: (shownEl(zoom) && hitEl(zoom) && besideCopy) || { shown: shownEl(zoom), hit: hitEl(zoom), zoom: z?.toJSON(), copy: copy?.toJSON() ?? null }, centreOffset };
     } finally {
       await actions.setZoom(1);
     }
@@ -3082,7 +3203,7 @@ const scenarios = {
       async () => {
         const full = await pill();
         const style = mainWindow.getComputedStyle(text);
-        const [left, right] = ["--ztt-left", "--ztt-right"].map(name => parseFloat(host.style.getPropertyValue(name)));
+        const [left, right] = ["--ztt-start", "--ztt-end"].map(name => parseFloat(host.style.getPropertyValue(name)));
         await actions.setCardWidth(Math.ceil(left + right + full.width + parseFloat(style.marginLeft) + parseFloat(style.marginRight)));
         const narrow = await pill();
         const { left: lefts, right: rights } = sideItems();
